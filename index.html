@@ -1,0 +1,2470 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KIF Viewer (branch)</title>
+  <style>
+    *{ box-sizing: border-box; }
+    :root{
+      --sq: 44px;
+      --topPanelH: clamp(250px, 34vh, 340px);
+      --wood1:#ebbe66;
+      --wood2:#e7b95f;
+      --woodLine:#5c3718;
+      --handWood1:#ebbe66;
+      --handWood2:#e7b95f;
+      --handChip:#f6e8c9;
+      --cellLine: rgba(64,37,15,.82);
+      --panel:#ffffff;
+      --shadow: 0 10px 26px rgba(0,0,0,.10);
+    }
+    body{
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif;
+      margin: 16px;
+      background: #f6f6f6;
+      color:#111;
+    }
+    .row{
+      display:grid;
+      gap:16px;
+      align-items:stretch;
+      grid-template-columns: minmax(420px, 1.06fr) minmax(320px, .88fr) minmax(300px, .78fr);
+      grid-template-areas:
+        "load tools moves"
+        "board board moves";
+    }
+    .panelLoad{
+      grid-area: load;
+      min-width: 0;
+      display:flex;
+      flex-direction:column;
+      height: var(--topPanelH);
+    }
+    .panelBoard{ grid-area: board; min-width: 0; }
+    .panelTools{
+      grid-area: tools;
+      min-width: 0;
+      display:flex;
+      flex-direction:column;
+      height: var(--topPanelH);
+    }
+    .panelMoves{
+      grid-area: moves;
+      min-width: 0;
+      position: sticky;
+      top: 16px;
+      max-height: calc(100vh - 32px);
+      overflow: auto;
+    }
+    .panel{
+      border: 1px solid #e6e6e6;
+      border-radius: 14px;
+      padding: 12px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+    .controls{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    button{
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #cfcfcf;
+      background: #fff;
+      cursor: pointer;
+    }
+    button.activeChoice{
+      background: #f8e5bb;
+      border-color: #c38f3a;
+    }
+    button:active{ transform: translateY(1px); }
+    input[type="range"]{ width: min(560px, 100%); }
+    input[type="number"], input[type="text"]{
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #cfcfcf;
+      background:#fff;
+    }
+    input[type="file"]{
+      max-width: 100%;
+    }
+    textarea{
+      width: 100%;
+      max-width: 100%;
+      height: 140px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .panelLoadBody,
+    .panelToolsBody{
+      display:flex;
+      flex-direction:column;
+      gap:5px;
+      min-height:0;
+      flex:1;
+    }
+    .panelLoadBody{ overflow:auto; }
+    .panelToolsBody{ overflow:auto; }
+    #kifText{
+      height: 72px;
+      min-height: 72px;
+      max-height: 104px;
+    }
+    .panelLoad .meta{
+      max-height: 64px;
+      overflow:auto;
+      margin-top: 0;
+    }
+    .meta{ font-size: 12px; color:#444; white-space: pre-wrap; margin-top:10px; }
+
+    /* --- board area layout (left hand / board / right hand) --- */
+    .boardArea{
+      display:grid;
+      grid-template-columns: 150px auto 150px;
+      gap: 12px;
+      align-items:start;
+    }
+    .handBox{
+      border-radius: 12px;
+      padding: 10px 10px 8px;
+      background:
+        linear-gradient(180deg, rgba(255,241,205,.14), rgba(188,121,46,.08)),
+        linear-gradient(150deg, var(--handWood1), var(--handWood2));
+      border: 1px solid rgba(92,55,24,.40);
+      box-shadow:
+        0 6px 14px rgba(79,49,20,.14),
+        inset 0 1px 0 rgba(255,244,212,.18);
+      min-height: calc(var(--sq) * 3);
+    }
+    .handTitle{
+      font-weight: 800;
+      font-size: 13px;
+      margin-bottom: 6px;
+      display:flex;
+      justify-content: space-between;
+      align-items: baseline;
+      color:#402b14;
+    }
+    .handGrid{
+      display:flex;
+      flex-wrap:wrap;
+      gap: 6px;
+      align-items:center;
+    }
+    .handPiece{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      min-width: 38px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(92,55,24,.30);
+      background: linear-gradient(180deg, var(--handChip), #efd8a8);
+      font-family: "Hiragino Mincho ProN","Hiragino Mincho Pro","Noto Serif JP","Yu Mincho",serif;
+      font-size: 16px;
+      letter-spacing: .02em;
+    }
+    .handPiece small{ font-size: 12px; opacity:.75; margin-left:6px; }
+
+    /* position rules you requested */
+    .handLeft{ align-self:start; } /* 後手: 左上寄り */
+    .handRight{ align-self:end; }  /* 先手: 右下寄り */
+
+    /* --- board styling --- */
+    .boardWrap{
+      display:flex;
+      flex-direction:column;
+      gap: 8px;
+      align-items:center;
+    }
+    .boardFrame{
+      position: relative;
+      padding: 10px;
+      border-radius: 14px;
+      background:
+        linear-gradient(180deg, rgba(255,241,205,.14), rgba(188,121,46,.08)),
+        linear-gradient(150deg, var(--wood1), var(--wood2));
+      box-shadow: 0 8px 18px rgba(79,49,20,.20);
+      border: 1px solid rgba(92,55,24,.42);
+      cursor: ew-resize;
+    }
+    .boardLayer{
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+    }
+    table.board{
+      border-collapse: collapse;
+      user-select:none;
+      background: #ebbe66;
+      position: relative;
+      z-index: 1;
+    }
+    #ov{
+      position:absolute;
+      inset:0;
+      pointer-events:none;
+      z-index:2;
+    }
+    table.board td{
+      width: var(--sq);
+      height: var(--sq);
+      border: 1px solid var(--cellLine);
+      text-align:center;
+      vertical-align:middle;
+      font-size: 20px;
+      position:relative;
+    }
+    table.board td::after{
+      content:"";
+      position:absolute;
+      inset:0;
+      box-shadow: inset 0 1px 0 rgba(255,246,217,.08);
+      pointer-events:none;
+    }
+    table.board td .gote{
+      display:inline-block;
+      transform: rotate(180deg);
+    }
+    table.board td .piece{
+      font-family: "Hiragino Mincho ProN","Hiragino Mincho Pro","Noto Serif JP","Yu Mincho",serif;
+      font-weight: 700;
+      color: #1f1a12;
+      text-shadow: 0 1px 0 rgba(255,245,220,.14);
+    }
+    table.board td .piece.promoted{
+      color: #9c1f1f;
+      text-shadow: 0 1px 0 rgba(255,235,235,.16);
+    }
+    table.board td.lastFrom{
+      background: rgba(115, 72, 28, .18);
+    }
+    table.board td.lastTo{
+      background: rgba(255, 238, 178, .44);
+    }
+    table.board td.lastTo .piece{
+      animation: piecePop .17s ease-out;
+    }
+    @keyframes piecePop{
+      from{ transform: translateY(3px) scale(.88); opacity:.7; }
+      to{ transform: translateY(0) scale(1); opacity:1; }
+    }
+
+    .small{ font-size: 12px; color:#666; }
+    .kbdHelp{ margin-top: 2px; opacity: .9; }
+    .movelist{ width: 100%; }
+    .movelist ol{
+      margin:0;
+      padding-left:0;
+      list-style-position: inside;
+    }
+    .movelist li{ padding: 4px 6px; border-radius: 8px; cursor:pointer; }
+    .movelist li:hover{ background:#f3f3f3; }
+    .movelist li.active{ background:#e7efff; }
+    .tagBranch{
+      display:inline-block;
+      margin-left: 8px;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px solid #d7d7d7;
+      background:#fff;
+      color:#444;
+    }
+    .branchBar{
+      display:flex;
+      gap:8px;
+      align-items:center;
+      flex-wrap:wrap;
+      justify-content:center;
+    }
+    .jumpInput{
+      width: 96px;
+    }
+    .sfenInput{
+      width: min(360px, 100%);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .panelLoad .sfenInput{
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+    .sideTools{
+      width: 100%;
+    }
+    .panelLabel{
+      margin: 0;
+      font-size: 12px;
+      color:#5a3a1a;
+      font-weight: 700;
+    }
+    .branchTree{
+      display:flex;
+      flex-direction:column;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .branchPoint{
+      border: 1px solid #e6d2ae;
+      border-radius: 10px;
+      padding: 8px;
+      background: #fff8ea;
+    }
+    .branchHead{
+      font-size: 12px;
+      color: #5a3a1a;
+      margin-bottom: 6px;
+      font-weight: 700;
+    }
+    .branchChoices{
+      display:flex;
+      flex-wrap:wrap;
+      gap: 6px;
+    }
+    .branchChoices button{
+      font-size: 12px;
+      padding: 6px 8px;
+    }
+    .bookmarkList{
+      display:flex;
+      flex-direction:column;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .bookmarkItem{
+      text-align:left;
+      font-size: 12px;
+    }
+    .noteArea{
+      width: 100%;
+      height: 64px;
+      min-height: 64px;
+      font-size: 12px;
+      flex: 0 0 64px;
+    }
+    .tagNote{
+      display:inline-block;
+      margin-left:6px;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid #d2d2d2;
+      color: #555;
+      background: #fff;
+    }
+    .tagBookmark{
+      display:inline-block;
+      margin-left:6px;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid #e2c47d;
+      color: #5a3c00;
+      background: #fff3cd;
+    }
+    .analysisPanel{
+      border: 1px solid #e6d2ae;
+      border-radius: 10px;
+      padding: 8px;
+      background: #fff8ea;
+      margin-bottom: 8px;
+      display:flex;
+      flex-direction:column;
+      gap: 6px;
+    }
+    .analysisControls{
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap: 6px;
+    }
+    .analysisControls input[type="number"]{
+      width: 88px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    .analysisControls input[type="file"]{
+      font-size: 12px;
+      width: 100%;
+    }
+    .analysisStatus{
+      font-size: 12px;
+      color: #5a3a1a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .analysisList{
+      display:flex;
+      flex-direction:column;
+      gap: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .analysisRow{
+      display:flex;
+      align-items:center;
+      gap: 8px;
+      border: 1px solid #ecd9b4;
+      border-radius: 8px;
+      background: #fff;
+      padding: 4px 6px;
+      min-width: 0;
+    }
+    .analysisMove{
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #222;
+    }
+    .analysisScore{
+      flex: 0 0 auto;
+      color: #5a3a1a;
+    }
+    .analysisPlaceholder{
+      font-size: 12px;
+      color: #666;
+    }
+    select{
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #cfcfcf;
+      background:#fff;
+    }
+
+    @media (max-width: 1320px) {
+      .row{
+        grid-template-columns: minmax(0, 1fr) minmax(300px, .92fr);
+        grid-template-areas:
+          "load moves"
+          "tools moves"
+          "board moves";
+      }
+      .panelLoad,
+      .panelTools{
+        height: auto;
+      }
+    }
+    @media (max-height: 930px) and (min-width: 961px) {
+      :root{
+        --sq: 40px;
+        --topPanelH: clamp(225px, 29vh, 280px);
+      }
+      .panel{
+        padding: 10px;
+      }
+      .boardArea{
+        gap: 10px;
+      }
+    }
+    @media (max-width: 960px) {
+      .row{
+        grid-template-columns: 1fr;
+        grid-template-areas:
+          "load"
+          "board"
+          "moves"
+          "tools";
+      }
+      .boardArea {
+        grid-template-columns: 1fr;
+      }
+      .handLeft,
+      .handRight {
+        align-self: stretch;
+      }
+      .panelMoves{
+        position: static;
+        max-height: 360px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <div class="panel panelLoad">
+      <div class="panelLoadBody">
+        <div class="controls">
+          <input id="file" type="file" accept=".kif,.kifu,.txt,text/plain,application/octet-stream" />
+        </div>
+        <div class="small">ファイルが面倒なら、ここにKIFを貼って「貼付読込」でもOK。</div>
+        <textarea id="kifText" placeholder="ここにKIFを貼り付け"></textarea>
+        <div class="controls">
+          <button id="btnLoadText">貼付読込</button>
+          <button id="btnReset">初期局面</button>
+          <button id="btnCopyLineKif">このラインをKIFコピー</button>
+          <button id="btnCopySfen">局面SFENコピー</button>
+          <button id="btnCopyUrl">局面URLコピー</button>
+        </div>
+        <div class="controls">
+          <input id="sfenInput" class="sfenInput" type="text" placeholder="sfen lnsgkgsnl/1r5b1/... b - 1  または  position sfen ..." />
+          <button id="btnLoadSfen">SFEN読込</button>
+        </div>
+        <div class="meta" id="meta"></div>
+      </div>
+    </div>
+
+    <div class="panel panelBoard">
+      <div class="boardArea">
+        <div class="handBox handLeft">
+          <div class="handTitle"><span>後手</span><span class="small" id="goteNote"></span></div>
+          <div class="handGrid" id="handGote"></div>
+        </div>
+
+        <div class="boardWrap">
+          <div class="boardFrame">
+            <div class="boardLayer">
+              <table class="board" id="board"></table>
+              <svg id="ov" aria-hidden="true"></svg>
+            </div>
+          </div>
+
+          <div class="branchBar">
+            <span class="small" id="branchHint">分岐：なし</span>
+            <select id="branchSelect" style="display:none"></select>
+          </div>
+
+          <div class="controls">
+            <button id="btnFirst">|&lt;</button>
+            <button id="btnPrev">&lt;</button>
+            <button id="btnNext">&gt;</button>
+            <button id="btnLast">&gt;|</button>
+            <button id="btnFlip" title="盤面を反転表示">反転</button>
+          </div>
+          <div class="controls">
+            <input id="slider" type="range" min="0" max="0" value="0" />
+            <span id="plyLabel" class="small">0手目</span>
+            <input id="jumpPly" class="jumpInput" type="number" min="0" step="1" placeholder="手数" />
+            <button id="btnJump">ジャンプ</button>
+          </div>
+          <div class="small" id="moveLabel"></div>
+          <div class="small kbdHelp">⌨ ←/→:1手  ↑/↓:10手  Home/End  Space/Shift+Space</div>
+        </div>
+
+        <div class="handBox handRight">
+          <div class="handTitle"><span>先手</span><span class="small" id="senteNote"></span></div>
+          <div class="handGrid" id="handSente"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel panelMoves movelist">
+      <div class="small" style="margin-bottom:6px">手順（タップで移動）</div>
+      <ol id="moves"></ol>
+    </div>
+
+    <div class="panel panelTools sideTools">
+      <div class="panelToolsBody">
+        <div class="analysisPanel">
+          <div class="panelLabel">解析</div>
+          <div class="analysisControls">
+            <button id="btnAnalyze">Analyze</button>
+            <button id="btnStopAnalyze">Stop</button>
+            <label class="small">MultiPV
+              <input id="analysisMultiPv" type="number" min="1" max="5" step="1" value="3" />
+            </label>
+            <label class="small">thinkMs
+              <input id="analysisThinkMs" type="number" min="100" max="5000" step="100" value="1000" />
+            </label>
+          </div>
+          <div class="analysisControls">
+            <input id="evalFile" type="file" accept=".bin,application/octet-stream" />
+          </div>
+          <div id="analysisMode" class="analysisStatus">mode: dummy</div>
+          <div id="analysisStatus" class="analysisStatus">stopped</div>
+          <div id="analysisList" class="analysisList">
+            <div class="analysisPlaceholder">候補なし</div>
+          </div>
+        </div>
+
+        <div class="panelLabel">分岐ツリー</div>
+        <div id="branchTree" class="branchTree"></div>
+
+        <div class="panelLabel">しおり</div>
+        <div id="bookmarkList" class="bookmarkList"></div>
+
+        <div class="panelLabel">この手のメモ</div>
+        <textarea id="noteText" class="noteArea" placeholder="この手の所感・ブログ用メモなど"></textarea>
+        <div class="controls">
+          <button id="btnToggleBookmark">この手をしおり</button>
+          <button id="btnClearNote">メモ削除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ---- Helpers: text decode (cp932/shift-jis)
+  function decodeKif(buf) {
+    const encs = ["shift-jis", "cp932", "utf-8"];
+    for (const enc of encs) {
+      try {
+        const td = new TextDecoder(enc, { fatal: false });
+        const txt = td.decode(buf);
+        if (txt && (txt.includes("手数----指手") || txt.includes("手数") || txt.includes("先手") || txt.includes("後手"))) return txt;
+      } catch (_) {}
+    }
+    return new TextDecoder("utf-8").decode(buf);
+  }
+
+  // ---- Shogi representation
+  const PIECE = {
+    P:"歩", L:"香", N:"桂", S:"銀", G:"金", B:"角", R:"飛", K:"玉",
+    pP:"と", pL:"杏", pN:"圭", pS:"全", pB:"馬", pR:"龍",
+  };
+  function promote(kind){
+    if (kind === "P") return "pP";
+    if (kind === "L") return "pL";
+    if (kind === "N") return "pN";
+    if (kind === "S") return "pS";
+    if (kind === "B") return "pB";
+    if (kind === "R") return "pR";
+    return kind;
+  }
+  function unpromote(kind){
+    if (kind === "pP") return "P";
+    if (kind === "pL") return "L";
+    if (kind === "pN") return "N";
+    if (kind === "pS") return "S";
+    if (kind === "pB") return "B";
+    if (kind === "pR") return "R";
+    return kind;
+  }
+  function isPromoted(kind){ return kind.startsWith("p"); }
+
+  function emptyBoard() {
+    return Array.from({length:10}, () => Array(10).fill(null));
+  }
+
+  function initStartpos() {
+    const b = emptyBoard();
+    const ranks = [
+      "lnsgkgsnl",
+      "1r5b1",
+      "ppppppppp",
+      "9",
+      "9",
+      "9",
+      "PPPPPPPPP",
+      "1B5R1",
+      "LNSGKGSNL",
+    ];
+    for (let r=1; r<=9; r++){
+      const row = ranks[r-1];
+      let f = 9;
+      for (let i=0; i<row.length; i++){
+        const ch = row[i];
+        if (/\d/.test(ch)) { f -= Number(ch); continue; }
+        const side = (ch === ch.toUpperCase()) ? "b" : "w";
+        const pc = ch.toUpperCase();
+        const kind = pc === "P" ? "P" :
+                     pc === "L" ? "L" :
+                     pc === "N" ? "N" :
+                     pc === "S" ? "S" :
+                     pc === "G" ? "G" :
+                     pc === "B" ? "B" :
+                     pc === "R" ? "R" : "K";
+        b[r][f] = { side, kind };
+        f -= 1;
+      }
+    }
+    const hands = { b:{}, w:{} };
+    return { board:b, hands, stm:"b", lastFrom:null, lastTo:null };
+  }
+
+  function clonePos(pos){
+    const b2 = emptyBoard();
+    for (let r=1;r<=9;r++) for (let f=1;f<=9;f++){
+      const p = pos.board[r][f];
+      b2[r][f] = p ? { side:p.side, kind:p.kind } : null;
+    }
+    const h2 = { b:{}, w:{} };
+    for (const s of ["b","w"]) for (const k in pos.hands[s]) h2[s][k] = pos.hands[s][k];
+    return {
+      board:b2,
+      hands:h2,
+      stm:pos.stm,
+      lastFrom: pos.lastFrom ? { ...pos.lastFrom } : null,
+      lastTo: pos.lastTo ? { ...pos.lastTo } : null,
+    };
+  }
+
+  function pieceToSfenToken(piece) {
+    const base = unpromote(piece.kind);
+    const letter = base === "K" ? "K" : base;
+    const promoted = isPromoted(piece.kind) ? `+${letter}` : letter;
+    return piece.side === "b" ? promoted : promoted.toLowerCase();
+  }
+
+  function sfenTokenToKind(token) {
+    const promoted = token.startsWith("+");
+    const letter = promoted ? token.slice(1) : token;
+    const up = letter.toUpperCase();
+    const base = (up === "P" || up === "L" || up === "N" || up === "S" || up === "G" || up === "B" || up === "R" || up === "K")
+      ? up
+      : null;
+    if (!base) return null;
+    return promoted ? promote(base) : base;
+  }
+
+  function positionToSfen(pos, moveNo = 1) {
+    const rows = [];
+    for (let r=1; r<=9; r++) {
+      let row = "";
+      let empty = 0;
+      for (let f=9; f>=1; f--) {
+        const p = pos.board[r][f];
+        if (!p) { empty += 1; continue; }
+        if (empty > 0) { row += String(empty); empty = 0; }
+        row += pieceToSfenToken(p);
+      }
+      if (empty > 0) row += String(empty);
+      rows.push(row);
+    }
+
+    const order = ["R","B","G","S","N","L","P"];
+    let hands = "";
+    for (const side of ["b","w"]) {
+      for (const k of order) {
+        const n = pos.hands[side][k] || 0;
+        if (n <= 0) continue;
+        if (n > 1) hands += String(n);
+        hands += side === "b" ? k : k.toLowerCase();
+      }
+    }
+    if (!hands) hands = "-";
+
+    const turn = pos.stm === "w" ? "w" : "b";
+    const plyNo = Math.max(1, Number.isFinite(moveNo) ? Math.floor(moveNo) : 1);
+    return `${rows.join("/")} ${turn} ${hands} ${plyNo}`;
+  }
+
+  function parseSfenPosition(text) {
+    let s = String(text || "").trim();
+    if (!s) return null;
+
+    if (s.startsWith("position startpos")) return initStartpos();
+    if (s.startsWith("position sfen ")) s = s.slice("position sfen ".length).trim();
+    if (s.startsWith("sfen ")) s = s.slice(5).trim();
+
+    const parts = s.split(/\s+/);
+    if (parts.length < 4) return null;
+    const [boardPart, turnPart, handPart] = parts;
+
+    const board = emptyBoard();
+    const ranks = boardPart.split("/");
+    if (ranks.length !== 9) return null;
+
+    for (let r=1; r<=9; r++) {
+      const row = ranks[r-1];
+      let f = 9;
+      for (let i=0; i<row.length; i++) {
+        const ch = row[i];
+        if (/\d/.test(ch)) { f -= Number(ch); continue; }
+        let token = ch;
+        if (ch === "+") {
+          const next = row[i+1];
+          if (!next) return null;
+          token = `+${next}`;
+          i += 1;
+        }
+        const kind = sfenTokenToKind(token);
+        if (!kind) return null;
+        const pieceChar = token.startsWith("+") ? token[1] : token[0];
+        const side = pieceChar === pieceChar.toUpperCase() ? "b" : "w";
+        if (f < 1 || f > 9) return null;
+        board[r][f] = { side, kind };
+        f -= 1;
+      }
+      if (f !== 0) return null;
+    }
+
+    const hands = { b:{}, w:{} };
+    if (handPart !== "-") {
+      const re = /(\d+)?([RBGSNLPrbgsnlp])/g;
+      let m;
+      while ((m = re.exec(handPart)) !== null) {
+        const n = m[1] ? Number(m[1]) : 1;
+        const letter = m[2];
+        const side = letter === letter.toUpperCase() ? "b" : "w";
+        const base = letter.toUpperCase();
+        hands[side][base] = (hands[side][base] || 0) + n;
+      }
+    }
+
+    return {
+      board,
+      hands,
+      stm: turnPart === "w" ? "w" : "b",
+      lastFrom: null,
+      lastTo: null,
+    };
+  }
+
+  // ---- KIF parsing (main + variations "変化：N手")
+  const FW_DIGITS = "０１２３４５６７８９";
+  const HW_DIGITS = "0123456789";
+  const KAN_RANK = { "一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9 };
+  const KAN_RANK_STR = ["","一","二","三","四","五","六","七","八","九"];
+  const SPECIAL_MOVES = new Set([
+    "投了", "中断", "千日手", "持将棋", "詰み", "入玉勝ち",
+    "切れ負け", "反則勝ち", "反則負け", "不戦勝", "不戦敗",
+  ]);
+
+  function toAsciiDigits(s) {
+    return String(s || "").replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  }
+
+  function compactMoveText(s) {
+    return String(s || "").replace(/[ \t\u3000]/g, "");
+  }
+
+  function isSpecialMove(mvStr) {
+    return SPECIAL_MOVES.has(compactMoveText(mvStr));
+  }
+
+  function parseDest(s, lastTo) {
+    s = compactMoveText(s);
+    if (s.startsWith("同")) {
+      if (!lastTo) return null;
+      return { f:lastTo.f, r:lastTo.r, rest: s.replace(/^同[\s　]*/, "") };
+    }
+    const fch = s[0], rch = s[1];
+    let f = FW_DIGITS.indexOf(fch);
+    if (!(f >= 1 && f <= 9)) f = HW_DIGITS.indexOf(fch);
+    const r = KAN_RANK[rch];
+    if (!(f>=1 && f<=9 && r>=1 && r<=9)) return null;
+    return { f, r, rest: s.slice(2) };
+  }
+
+  function parsePieceAndFlags(rest) {
+    rest = compactMoveText(rest);
+
+    const tokens = [
+      ["成銀","pS"], ["成桂","pN"], ["成香","pL"], ["成歩","pP"],
+      ["と","pP"], ["馬","pB"], ["龍","pR"], ["竜","pR"],
+      ["飛","R"], ["角","B"], ["金","G"], ["銀","S"], ["桂","N"], ["香","L"], ["歩","P"], ["玉","K"], ["王","K"],
+    ];
+    let kind = null;
+    let tail = "";
+    for (const [t,k] of tokens){
+      if (rest.startsWith(t)) { kind = k; tail = rest.slice(t.length); break; }
+    }
+    if (!kind) return null;
+
+    const isDrop = tail.includes("打");
+    const forceNoProm = tail.includes("不成");
+
+    let prom = false;
+    if (!forceNoProm && tail.includes("成")) prom = true;
+    if (forceNoProm) prom = false;
+    if (isPromoted(kind)) prom = false;
+
+    const hints = {
+      right: tail.includes("右"),
+      left: tail.includes("左"),
+      straight: tail.includes("直"),
+      sideways: tail.includes("寄"),
+      up: tail.includes("上") || tail.includes("行"),
+      down: tail.includes("引"),
+    };
+    return { kind, prom, isDrop, hints };
+  }
+
+  function parseMoveLine(line) {
+    //  11 ８七歩打 ( 0:01/00:00:06)
+    //   1 ２六歩(27)( 0:01/00:00:01)
+    const strict = line.match(/^\s*([0-9０-９]+)\s+(.+?)\s*(?:[（(]([0-9０-９]{2})[)）])?\s*(?:[（(]|$)/);
+    if (strict) {
+      return {
+        no: Number(toAsciiDigits(strict[1])),
+        mvStr: strict[2].trim(),
+        from: strict[3] ? toAsciiDigits(strict[3]) : null,
+        raw: line,
+      };
+    }
+    const legacy = line.match(/^\s*([0-9０-９]+)\s+(.+?)\s*$/);
+    if (legacy) {
+      return {
+        no: Number(toAsciiDigits(legacy[1])),
+        mvStr: legacy[2].trim(),
+        from: null,
+        raw: line,
+      };
+    }
+    return null;
+  }
+
+  function parseKifWithBranches(text) {
+    const lines = text.split(/\r?\n/);
+    const meta = {};
+    let inMoves = false;
+
+    const mainMoves = [];
+    const variations = []; // { startNo, moves:[] }
+
+    let curVar = null;
+
+    for (const line0 of lines) {
+      const line = line0.trimEnd();
+      const t = line.trim();
+      if (!t) continue;
+
+      if (t.includes("手数----指手")) { inMoves = true; continue; }
+
+      if (!inMoves) {
+        const m = t.match(/^([^：:]+)[：:](.*)$/);
+        if (m) meta[m[1].trim()] = m[2].trim();
+        continue;
+      }
+
+      if (t.startsWith("*")) {
+        const comment = t.replace(/^\*\s?/, "");
+        const targetList = curVar ? curVar.moves : mainMoves;
+        if (targetList.length) {
+          const last = targetList[targetList.length - 1];
+          last.comment = last.comment ? `${last.comment}\n${comment}` : comment;
+        }
+        continue;
+      }
+
+      const vh = t.match(/^変化[：:]\s*([0-9０-９]+)\s*手/);
+      if (vh && Number.isFinite(Number(toAsciiDigits(vh[1])))) {
+        if (curVar) variations.push(curVar);
+        curVar = { startNo: Number(toAsciiDigits(vh[1])), moves: [] };
+        continue;
+      }
+
+      const mv = parseMoveLine(line);
+      if (!mv) continue;
+
+      if (curVar) curVar.moves.push(mv);
+      else mainMoves.push(mv);
+    }
+
+    if (curVar) variations.push(curVar);
+
+    // map variations to ply index (start ply = startNo-1)
+    const varMap = new Map(); // ply -> array of variations
+    for (const v of variations) {
+      const ply = Math.max(0, v.startNo - 1);
+      if (!varMap.has(ply)) varMap.set(ply, []);
+      varMap.get(ply).push(v);
+    }
+
+    return { meta, mainMoves, varMap };
+  }
+
+  function parseKi2(text) {
+    const lines = text.split(/\r?\n/);
+    const meta = {};
+    const moveLines = [];
+
+    for (const line0 of lines) {
+      const t = line0.trim();
+      if (!t) continue;
+      if (t.startsWith("*")) continue;
+      if (/^まで[0-9０-９]+手/.test(t)) continue;
+      const m = t.match(/^([^：:]+)[：:](.*)$/);
+      if (m) {
+        meta[m[1].trim()] = m[2].trim();
+        continue;
+      }
+      moveLines.push(t);
+    }
+
+    const joined = moveLines.join(" ");
+    const mainMoves = [];
+    const tokenRe = /[▲△]\s*([^▲△]+)/g;
+    let tok;
+    while ((tok = tokenRe.exec(joined)) !== null) {
+      const body = tok[1].trim();
+      if (!body) continue;
+      const m = body.match(/^(.+?)(?:[（(]([0-9０-９]{2})[)）])?$/);
+      if (!m) continue;
+      mainMoves.push({
+        no: mainMoves.length + 1,
+        mvStr: m[1].trim(),
+        from: m[2] ? toAsciiDigits(m[2]) : null,
+        raw: body,
+      });
+    }
+
+    return { meta, mainMoves, varMap:new Map() };
+  }
+
+  function parseGameText(text) {
+    const kifParsed = parseKifWithBranches(text);
+    if (kifParsed.mainMoves.length > 0 || kifParsed.varMap.size > 0) return kifParsed;
+
+    const ki2Parsed = parseKi2(text);
+    if (ki2Parsed.mainMoves.length > 0) return ki2Parsed;
+    return kifParsed;
+  }
+
+  // ---- Move legality (simple) for inference when from missing
+  function dir(side){ return side === "b" ? -1 : 1; }
+  function inside(f,r){ return f>=1 && f<=9 && r>=1 && r<=9; }
+
+  function canReach(board, side, kind, fromF, fromR, toF, toR) {
+    const df = toF - fromF;
+    const dr = toR - fromR;
+    const d = dir(side);
+
+    function clearLine(stepF, stepR) {
+      let f = fromF + stepF, r = fromR + stepR;
+      while (f !== toF || r !== toR) {
+        if (!inside(f,r)) return false;
+        if (board[r][f]) return false;
+        f += stepF; r += stepR;
+      }
+      return true;
+    }
+
+    if (kind === "pP" || kind === "pL" || kind === "pN" || kind === "pS" || kind === "G") {
+      return (
+        (df===0 && dr===d) ||
+        (Math.abs(df)===1 && dr===d) ||
+        (Math.abs(df)===1 && dr===0) ||
+        (df===0 && dr===-d)
+      );
+    }
+    if (kind === "S") {
+      return (
+        (df===0 && dr===d) ||
+        (Math.abs(df)===1 && dr===d) ||
+        (Math.abs(df)===1 && dr===-d)
+      );
+    }
+    if (kind === "K") return Math.abs(df)<=1 && Math.abs(dr)<=1 && !(df===0 && dr===0);
+    if (kind === "P") return df===0 && dr===d;
+    if (kind === "N") return (Math.abs(df)===1 && dr===2*d);
+    if (kind === "L") {
+      if (df!==0) return false;
+      if ((toR-fromR)*d <= 0) return false;
+      return clearLine(0, d);
+    }
+    if (kind === "B" || kind === "pB") {
+      if (Math.abs(df) === Math.abs(dr) && df!==0) {
+        const stepF = df>0?1:-1;
+        const stepR = dr>0?1:-1;
+        if (!clearLine(stepF, stepR)) return false;
+        return true;
+      }
+      if (kind === "pB") return (Math.abs(df)===1 && dr===0) || (Math.abs(dr)===1 && df===0);
+      return false;
+    }
+    if (kind === "R" || kind === "pR") {
+      if ((df===0 && dr!==0) || (dr===0 && df!==0)) {
+        const stepF = df===0 ? 0 : (df>0?1:-1);
+        const stepR = dr===0 ? 0 : (dr>0?1:-1);
+        if (!clearLine(stepF, stepR)) return false;
+        return true;
+      }
+      if (kind === "pR") return Math.abs(df)===1 && Math.abs(dr)===1;
+      return false;
+    }
+    return false;
+  }
+
+  function narrowCandidates(list, predicate) {
+    const narrowed = list.filter(predicate);
+    return narrowed.length ? narrowed : list;
+  }
+
+  function collectMoveCandidates(board, side, wantBase, toF, toR) {
+    const out = [];
+    for (let r=1; r<=9; r++) {
+      for (let f=1; f<=9; f++) {
+        const p = board[r][f];
+        if (!p || p.side !== side) continue;
+        if (unpromote(p.kind) !== wantBase) continue;
+        if (!canReach(board, side, p.kind, f, r, toF, toR)) continue;
+        out.push({ f, r, p });
+      }
+    }
+    return out;
+  }
+
+  function pickMoveCandidate(candidates, side, toF, toR, hints) {
+    if (!candidates.length) return null;
+    let list = candidates.slice();
+
+    if (hints?.straight) list = narrowCandidates(list, (c) => c.f === toF);
+    if (hints?.sideways) list = narrowCandidates(list, (c) => c.r === toR);
+    if (hints?.up) list = narrowCandidates(list, (c) => side === "b" ? c.r > toR : c.r < toR);
+    if (hints?.down) list = narrowCandidates(list, (c) => side === "b" ? c.r < toR : c.r > toR);
+
+    if (hints?.right) {
+      const rightFile = side === "b"
+        ? Math.min(...list.map((c) => c.f))
+        : Math.max(...list.map((c) => c.f));
+      list = list.filter((c) => c.f === rightFile);
+    }
+    if (hints?.left) {
+      const leftFile = side === "b"
+        ? Math.max(...list.map((c) => c.f))
+        : Math.min(...list.map((c) => c.f));
+      list = list.filter((c) => c.f === leftFile);
+    }
+
+    list.sort((a, b) => {
+      const da = Math.abs(a.f - toF) + Math.abs(a.r - toR);
+      const db = Math.abs(b.f - toF) + Math.abs(b.r - toR);
+      if (da !== db) return da - db;
+      if (a.f !== b.f) return side === "b" ? a.f - b.f : b.f - a.f;
+      return side === "b" ? b.r - a.r : a.r - b.r;
+    });
+    return list[0] || null;
+  }
+
+  function applyMove(pos, mvObj) {
+    const next = clonePos(pos);
+    const side = next.stm;
+
+    if (isSpecialMove(mvObj.mvStr)) {
+      next.lastFrom = null;
+      return { next, ok:true, terminal:true };
+    }
+
+    const destParsed = parseDest(mvObj.mvStr, next.lastTo);
+    if (!destParsed) return { next, ok:false };
+    const { f:toF, r:toR, rest } = destParsed;
+
+    const pf = parsePieceAndFlags(rest);
+    if (!pf) return { next, ok:false };
+
+    let { kind, prom } = pf;
+    const isDrop = pf.isDrop || mvObj.from === "00";
+
+    const target = next.board[toR][toF];
+    if (target && target.side === side) return { next, ok:false };
+    if (target && target.side !== side) {
+      const capBase = unpromote(target.kind);
+      next.hands[side][capBase] = (next.hands[side][capBase] || 0) + 1;
+    }
+
+    let fromF = null, fromR = null;
+    if (!isDrop && mvObj.from) {
+      fromF = Number(mvObj.from[0]);
+      fromR = Number(mvObj.from[1]);
+    }
+
+    if (isDrop) {
+      const base = unpromote(kind);
+      if ((next.hands[side][base] || 0) > 0) next.hands[side][base] -= 1;
+      next.board[toR][toF] = { side, kind: base };
+      next.lastFrom = null;
+    } else {
+      let piece = null;
+      if (fromF && fromR) piece = next.board[fromR][fromF];
+
+      if (!piece || piece.side !== side) {
+        const wantBase = unpromote(kind);
+        const candidates = collectMoveCandidates(next.board, side, wantBase, toF, toR);
+        const found = pickMoveCandidate(candidates, side, toF, toR, pf.hints);
+        if (found) { fromF = found.f; fromR = found.r; piece = found.p; }
+        else { piece = { side, kind: wantBase }; fromF = null; fromR = null; }
+      }
+
+      if (fromF && fromR) next.board[fromR][fromF] = null;
+
+      let movedKind = piece.kind;
+      if (prom) movedKind = promote(unpromote(movedKind));
+      next.board[toR][toF] = { side, kind: movedKind };
+      next.lastFrom = (fromF && fromR) ? { f:fromF, r:fromR } : null;
+    }
+
+    next.lastTo = { f:toF, r:toR };
+    next.stm = (side === "b") ? "w" : "b";
+    return { next, ok:true, terminal:false };
+  }
+
+  // ---- UI state: mainline + branch selections
+  let kif = null;           // {meta, mainMoves, varMap}
+  let branchChoice = {};    // ply -> selected index (0=main continuation, 1..=variation#)
+  let pathMoves = [];       // effective move list after applying branch choices
+  let positions = [];       // positions[ply]
+  let curPly = 0;
+  let boardFlipped = false;
+  let noteMap = {};         // ply -> user note
+  let bookmarks = new Set();// ply set
+  const engineMode = (() => {
+    try {
+      const raw = (new URLSearchParams(location.search).get("engine") || "dummy").toLowerCase();
+      return raw === "wasm" ? "wasm" : "dummy";
+    } catch (_) {
+      return "dummy";
+    }
+  })();
+  let analysisWorker = null;
+  let analysisReadyPromise = null;
+  let analysisCandidates = {};
+  let analysisCurrentSfen = "";
+  let analysisModeLabel = engineMode;
+  let analysisStatusMessage = "stopped";
+  let analysisRenderTimer = null;
+  let analysisLastRenderAt = 0;
+
+  // elements
+  const elBoard = document.getElementById("board");
+  const elOverlay = document.getElementById("ov");
+  const elMoves = document.getElementById("moves");
+  const elSlider = document.getElementById("slider");
+  const elPlyLabel = document.getElementById("plyLabel");
+  const elMoveLabel = document.getElementById("moveLabel");
+  const elMeta = document.getElementById("meta");
+  const elFile = document.getElementById("file");
+  const elKifText = document.getElementById("kifText");
+  const elHandGote = document.getElementById("handGote");
+  const elHandSente = document.getElementById("handSente");
+  const elBranchHint = document.getElementById("branchHint");
+  const elBranchSelect = document.getElementById("branchSelect");
+  const elBoardFrame = document.querySelector(".boardFrame");
+  const elMovePanel = document.querySelector(".panel.movelist");
+  const elJumpPly = document.getElementById("jumpPly");
+  const elSfenInput = document.getElementById("sfenInput");
+  const elBranchTree = document.getElementById("branchTree");
+  const elBookmarkList = document.getElementById("bookmarkList");
+  const elNoteText = document.getElementById("noteText");
+  const elBtnToggleBookmark = document.getElementById("btnToggleBookmark");
+  const elBtnClearNote = document.getElementById("btnClearNote");
+  const elBtnFlip = document.getElementById("btnFlip");
+  const elBtnAnalyze = document.getElementById("btnAnalyze");
+  const elBtnStopAnalyze = document.getElementById("btnStopAnalyze");
+  const elAnalysisMultiPv = document.getElementById("analysisMultiPv");
+  const elAnalysisThinkMs = document.getElementById("analysisThinkMs");
+  const elEvalFile = document.getElementById("evalFile");
+  const elAnalysisMode = document.getElementById("analysisMode");
+  const elAnalysisStatus = document.getElementById("analysisStatus");
+  const elAnalysisList = document.getElementById("analysisList");
+
+  function boardRankRange() {
+    const out = [];
+    if (boardFlipped) {
+      for (let r=9; r>=1; r--) out.push(r);
+    } else {
+      for (let r=1; r<=9; r++) out.push(r);
+    }
+    return out;
+  }
+
+  function boardFileRange() {
+    const out = [];
+    if (boardFlipped) {
+      for (let f=1; f<=9; f++) out.push(f);
+    } else {
+      for (let f=9; f>=1; f--) out.push(f);
+    }
+    return out;
+  }
+
+  function shouldRotatePiece(side) {
+    return boardFlipped ? side === "b" : side === "w";
+  }
+
+  function updateFlipButton() {
+    if (!elBtnFlip) return;
+    elBtnFlip.classList.toggle("activeChoice", boardFlipped);
+    elBtnFlip.textContent = boardFlipped ? "通常向き" : "反転";
+  }
+
+  function toggleBoardFlip(force) {
+    if (typeof force === "boolean") boardFlipped = force;
+    else boardFlipped = !boardFlipped;
+    updateFlipButton();
+    setPly(curPly);
+  }
+
+  function renderBoard(pos) {
+    elBoard.innerHTML = "";
+    const ranks = boardRankRange();
+    const files = boardFileRange();
+    for (const r of ranks) {
+      const tr = document.createElement("tr");
+      for (const f of files) {
+        const td = document.createElement("td");
+        if (pos.lastFrom && pos.lastFrom.f === f && pos.lastFrom.r === r) td.classList.add("lastFrom");
+        if (pos.lastTo && pos.lastTo.f === f && pos.lastTo.r === r) td.classList.add("lastTo");
+        const p = pos.board[r][f];
+        if (p) {
+          const span = document.createElement("span");
+          span.className = "piece";
+          const k = p.kind;
+          const base = unpromote(k);
+          const label = (isPromoted(k) ? PIECE[k] : PIECE[base]) || "?";
+          span.textContent = label;
+          if (isPromoted(k)) span.classList.add("promoted");
+          if (shouldRotatePiece(p.side)) span.classList.add("gote");
+          td.appendChild(span);
+        }
+        tr.appendChild(td);
+      }
+      elBoard.appendChild(tr);
+    }
+  }
+
+  function renderHands(pos) {
+    function fill(el, side){
+      el.innerHTML = "";
+      const order = ["R","B","G","S","N","L","P"];
+      let any = false;
+      for (const k of order) {
+        const n = pos.hands[side][k] || 0;
+        if (n<=0) continue;
+        any = true;
+        const d = document.createElement("span");
+        d.className = "handPiece";
+        d.innerHTML = `${PIECE[k]}<small>×${n}</small>`;
+        el.appendChild(d);
+      }
+      if (!any) el.innerHTML = `<span class="small">なし</span>`;
+    }
+    fill(elHandGote, "w");
+    fill(elHandSente, "b");
+  }
+
+  function clampInt(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.trunc(n)));
+  }
+
+  function usiRankToNum(ch) {
+    const c = String(ch || "").charCodeAt(0);
+    if (c < 97 || c > 105) return null;
+    return c - 96;
+  }
+
+  function parseUsiFirstMove(usiMove) {
+    const m1 = String(usiMove || "").match(/^([1-9])([a-i])([1-9])([a-i])(\+)?$/);
+    if (m1) {
+      return {
+        kind: "move",
+        fromF: Number(m1[1]),
+        fromR: usiRankToNum(m1[2]),
+        toF: Number(m1[3]),
+        toR: usiRankToNum(m1[4]),
+        promoted: !!m1[5],
+      };
+    }
+    const m2 = String(usiMove || "").match(/^([PLNSGBRK])\*([1-9])([a-i])$/);
+    if (m2) {
+      return {
+        kind: "drop",
+        piece: m2[1],
+        toF: Number(m2[2]),
+        toR: usiRankToNum(m2[3]),
+        promoted: false,
+      };
+    }
+    return null;
+  }
+
+  function usiFirstMoveToJapanese(posBefore, usiMove, lastToOpt) {
+    const parsed = parseUsiFirstMove(usiMove);
+    if (!parsed || !parsed.toF || !parsed.toR) return usiMove;
+
+    let dest = "";
+    if (lastToOpt && lastToOpt.f === parsed.toF && lastToOpt.r === parsed.toR) dest = "同";
+    else dest = `${FW_DIGITS[parsed.toF]}${KAN_RANK_STR[parsed.toR]}`;
+
+    if (parsed.kind === "drop") {
+      const pieceName = PIECE[parsed.piece];
+      if (!pieceName) return usiMove;
+      return `${dest}${pieceName}打`;
+    }
+
+    const fromPiece = posBefore?.board?.[parsed.fromR]?.[parsed.fromF];
+    if (!fromPiece || !fromPiece.kind) return usiMove;
+    const pieceName = PIECE[unpromote(fromPiece.kind)];
+    if (!pieceName) return usiMove;
+    return `${dest}${pieceName}${parsed.promoted ? "成" : ""}`;
+  }
+
+  function parseUsiInfoCompact(line) {
+    const text = String(line || "").trim();
+    if (!text.startsWith("info ")) return null;
+    const tokens = text.split(/\s+/);
+
+    let k = 1;
+    let scoreType = null;
+    let scoreInt = null;
+    let usiMoveFirst = null;
+
+    for (let i=1; i<tokens.length; i++) {
+      const t = tokens[i];
+      if (t === "multipv" && i + 1 < tokens.length) {
+        const n = Number(tokens[i + 1]);
+        if (Number.isFinite(n) && n >= 1) k = Math.trunc(n);
+        i += 1;
+        continue;
+      }
+      if (t === "score" && i + 2 < tokens.length) {
+        const typ = tokens[i + 1];
+        const v = Number(tokens[i + 2]);
+        if ((typ === "cp" || typ === "mate") && Number.isFinite(v)) {
+          scoreType = typ;
+          scoreInt = Math.trunc(v);
+        }
+        i += 2;
+        continue;
+      }
+      if (t === "pv" && i + 1 < tokens.length) {
+        usiMoveFirst = tokens[i + 1];
+        break;
+      }
+    }
+
+    if (!usiMoveFirst || !scoreType || !Number.isFinite(scoreInt)) return null;
+    return { k, usiMoveFirst, scoreType, scoreInt, updatedAtMs: Date.now() };
+  }
+
+  function formatCandidateScore(c) {
+    if (!c) return "";
+    if (c.scoreType === "mate") return `#${c.scoreInt}`;
+    return `${c.scoreInt >= 0 ? "+" : ""}${c.scoreInt}`;
+  }
+
+  function getBoardCellByCoord(f, r) {
+    if (!elBoard) return null;
+    const ranks = boardRankRange();
+    const files = boardFileRange();
+    const rowIdx = ranks.indexOf(r);
+    const colIdx = files.indexOf(f);
+    if (rowIdx < 0 || colIdx < 0) return null;
+    const tr = elBoard.rows?.[rowIdx];
+    if (!tr) return null;
+    return tr.cells?.[colIdx] || null;
+  }
+
+  function clearOverlay() {
+    if (!elOverlay) return;
+    elOverlay.innerHTML = "";
+  }
+
+  function ensureOverlayViewport() {
+    if (!elOverlay) return null;
+    const host = elOverlay.parentElement;
+    if (!host) return null;
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    if (w <= 0 || h <= 0) return null;
+    elOverlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    elOverlay.setAttribute("width", String(w));
+    elOverlay.setAttribute("height", String(h));
+    return { w, h };
+  }
+
+  function getCellCenterInOverlay(f, r) {
+    if (!elOverlay) return null;
+    const td = getBoardCellByCoord(f, r);
+    if (!td) return null;
+    const host = elOverlay.parentElement;
+    if (!host) return null;
+    const hostRect = host.getBoundingClientRect();
+    const tdRect = td.getBoundingClientRect();
+    return {
+      x: tdRect.left - hostRect.left + tdRect.width / 2,
+      y: tdRect.top - hostRect.top + tdRect.height / 2,
+      w: tdRect.width,
+      h: tdRect.height,
+    };
+  }
+
+  function drawOverlayForMove(usiMove) {
+    if (!elOverlay) return;
+    clearOverlay();
+    const parsed = parseUsiFirstMove(usiMove);
+    if (!parsed) return;
+    if (!ensureOverlayViewport()) return;
+
+    const ns = "http://www.w3.org/2000/svg";
+    const defs = document.createElementNS(ns, "defs");
+    const marker = document.createElementNS(ns, "marker");
+    marker.setAttribute("id", "ovArrowHead");
+    marker.setAttribute("markerWidth", "8");
+    marker.setAttribute("markerHeight", "8");
+    marker.setAttribute("refX", "6");
+    marker.setAttribute("refY", "3");
+    marker.setAttribute("orient", "auto");
+    marker.setAttribute("markerUnits", "strokeWidth");
+    const tip = document.createElementNS(ns, "path");
+    tip.setAttribute("d", "M0,0 L6,3 L0,6 Z");
+    tip.setAttribute("fill", "#b34828");
+    marker.appendChild(tip);
+    defs.appendChild(marker);
+    elOverlay.appendChild(defs);
+
+    const to = getCellCenterInOverlay(parsed.toF, parsed.toR);
+    if (!to) return;
+
+    if (parsed.kind === "drop") {
+      const circle = document.createElementNS(ns, "circle");
+      circle.setAttribute("cx", String(to.x));
+      circle.setAttribute("cy", String(to.y));
+      circle.setAttribute("r", String(Math.max(4, Math.min(to.w, to.h) * 0.22)));
+      circle.setAttribute("fill", "rgba(179,72,40,.24)");
+      circle.setAttribute("stroke", "#b34828");
+      circle.setAttribute("stroke-width", "1.8");
+      elOverlay.appendChild(circle);
+      return;
+    }
+
+    const from = getCellCenterInOverlay(parsed.fromF, parsed.fromR);
+    if (!from) return;
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", String(from.x));
+    line.setAttribute("y1", String(from.y));
+    line.setAttribute("x2", String(to.x));
+    line.setAttribute("y2", String(to.y));
+    line.setAttribute("stroke", "#b34828");
+    line.setAttribute("stroke-width", "2.6");
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("marker-end", "url(#ovArrowHead)");
+    elOverlay.appendChild(line);
+  }
+
+  function renderAnalysisOverlay() {
+    const best = analysisCandidates[1];
+    if (!best || !best.usiMoveFirst) {
+      clearOverlay();
+      return;
+    }
+    drawOverlayForMove(best.usiMoveFirst);
+  }
+
+  function renderAnalysisListNow() {
+    if (elAnalysisMode) elAnalysisMode.textContent = `mode: ${analysisModeLabel}`;
+    if (elAnalysisStatus) elAnalysisStatus.textContent = analysisStatusMessage;
+    if (!elAnalysisList) return;
+
+    elAnalysisList.innerHTML = "";
+    const list = Object.values(analysisCandidates).sort((a, b) => a.k - b.k);
+    if (!list.length) {
+      const ph = document.createElement("div");
+      ph.className = "analysisPlaceholder";
+      ph.textContent = "候補なし";
+      elAnalysisList.appendChild(ph);
+      renderAnalysisOverlay();
+      return;
+    }
+
+    const pos = positions[curPly];
+    const lastTo = pos?.lastTo || null;
+    for (const c of list) {
+      const row = document.createElement("div");
+      row.className = "analysisRow";
+      const left = document.createElement("span");
+      left.className = "analysisMove";
+      left.textContent = `${c.k}) ${usiFirstMoveToJapanese(pos, c.usiMoveFirst, lastTo)}`;
+      const right = document.createElement("span");
+      right.className = "analysisScore";
+      right.textContent = formatCandidateScore(c);
+      row.appendChild(left);
+      row.appendChild(right);
+      elAnalysisList.appendChild(row);
+    }
+    renderAnalysisOverlay();
+  }
+
+  function scheduleAnalysisRender() {
+    if (analysisRenderTimer) return;
+    const now = performance.now();
+    const wait = Math.max(0, 250 - (now - analysisLastRenderAt));
+    analysisRenderTimer = setTimeout(() => {
+      analysisRenderTimer = null;
+      analysisLastRenderAt = performance.now();
+      renderAnalysisListNow();
+    }, wait);
+  }
+
+  function setAnalysisStatus(kind, message) {
+    const msg = String(message || kind || "").trim();
+    analysisStatusMessage = msg || "stopped";
+    if (elAnalysisStatus) elAnalysisStatus.textContent = analysisStatusMessage;
+    if (elAnalysisMode) elAnalysisMode.textContent = `mode: ${analysisModeLabel}`;
+  }
+
+  function handleUsiLine(line) {
+    const info = parseUsiInfoCompact(line);
+    if (info) {
+      analysisCandidates[info.k] = info;
+      scheduleAnalysisRender();
+      return;
+    }
+    const best = String(line || "").match(/^bestmove\s+(\S+)/);
+    if (best) {
+      setAnalysisStatus("bestmove", `stopped (bestmove ${best[1]})`);
+      return;
+    }
+  }
+
+  function handleWorkerMessage(data) {
+    if (!data || typeof data !== "object") return;
+    if (data.type === "ready") {
+      setAnalysisStatus("ready", `${analysisModeLabel} ready`);
+      return;
+    }
+    if (data.type === "usi") {
+      handleUsiLine(data.line || "");
+      return;
+    }
+    if (data.type === "status") {
+      const s = data.status || {};
+      setAnalysisStatus(s.kind || "status", s.message || "status");
+      return;
+    }
+    if (data.type === "error") {
+      setAnalysisStatus("error", data.error || "worker error");
+    }
+  }
+
+  function ensureEngineWorker() {
+    if (analysisReadyPromise) return analysisReadyPromise;
+    if (analysisWorker) return Promise.resolve(analysisWorker);
+
+    analysisReadyPromise = new Promise((resolve, reject) => {
+      let settled = false;
+      const worker = new Worker("./engine_worker.js", { type: "module" });
+      analysisWorker = worker;
+      analysisModeLabel = engineMode;
+      setAnalysisStatus("init", `initializing ${analysisModeLabel}...`);
+
+      worker.addEventListener("message", (ev) => {
+        const data = ev.data || {};
+        if (data.type === "ready" && !settled) {
+          settled = true;
+          resolve(worker);
+        }
+        handleWorkerMessage(data);
+      });
+
+      worker.addEventListener("error", (ev) => {
+        setAnalysisStatus("error", `worker failed: ${ev.message || "unknown"}`);
+        analysisWorker = null;
+        analysisReadyPromise = null;
+        if (!settled) {
+          settled = true;
+          reject(new Error(ev.message || "worker init failed"));
+        }
+      });
+
+      worker.postMessage({
+        type: "init",
+        payload: {
+          mode: analysisModeLabel,
+          jsUrl: "./engine.js",
+          wasmUrl: "./engine.wasm",
+        },
+      });
+    });
+    return analysisReadyPromise;
+  }
+
+  async function startAnalysis() {
+    const pos = positions[curPly];
+    if (!pos) return;
+
+    const mpv = clampInt(elAnalysisMultiPv?.value, 1, 5, 3);
+    const thinkMs = clampInt(elAnalysisThinkMs?.value, 100, 5000, 1000);
+    if (elAnalysisMultiPv) elAnalysisMultiPv.value = String(mpv);
+    if (elAnalysisThinkMs) elAnalysisThinkMs.value = String(thinkMs);
+
+    analysisCandidates = {};
+    analysisCurrentSfen = positionToSfen(pos, curPly + 1);
+    renderAnalysisListNow();
+
+    try {
+      await ensureEngineWorker();
+    } catch (_) {
+      return;
+    }
+    if (!analysisWorker) return;
+
+    analysisWorker.postMessage({ type: "command", line: `setoption name MultiPV value ${mpv}` });
+    analysisWorker.postMessage({ type: "command", line: `position sfen ${analysisCurrentSfen}` });
+    analysisWorker.postMessage({ type: "command", line: `go byoyomi ${thinkMs}` });
+    setAnalysisStatus("thinking", "thinking...");
+  }
+
+  function stopAnalysis() {
+    if (analysisWorker) analysisWorker.postMessage({ type: "stop" });
+    setAnalysisStatus("stopped", "stopped");
+  }
+
+  async function onEvalFileSelected(e) {
+    const f = e?.target?.files?.[0];
+    if (!f) return;
+    const mb = f.size / (1024 * 1024);
+    setAnalysisStatus("eval", `loading eval ${f.name} (${mb.toFixed(1)}MB)...`);
+    let buf;
+    try {
+      buf = await f.arrayBuffer();
+      await ensureEngineWorker();
+    } catch (err) {
+      setAnalysisStatus("error", `eval load failed: ${err?.message || "unknown"}`);
+      return;
+    }
+    if (!analysisWorker) return;
+    analysisWorker.postMessage({ type: "load_eval", name: f.name, buf }, [buf]);
+  }
+
+  function computeEffectivePath() {
+    // Traverse current continuation line and allow branch selection at every reachable ply.
+    const out = [];
+    let activeLine = kif.mainMoves;
+    let lineOffset = 0; // activeLine[0] corresponds to this ply
+
+    while (true) {
+      const ply = out.length;
+      const varList = kif.varMap.get(ply) || null;
+      const rawChoice = Number(branchChoice[ply] ?? 0);
+      const choice = Number.isFinite(rawChoice) ? rawChoice : 0;
+
+      if (varList && choice > 0 && choice <= varList.length) {
+        activeLine = varList[choice - 1].moves;
+        lineOffset = ply;
+      }
+
+      const idx = ply - lineOffset;
+      if (idx < 0 || idx >= activeLine.length) break;
+      out.push(activeLine[idx]);
+    }
+    return out;
+  }
+
+  function buildPositions() {
+    pathMoves = computeEffectivePath();
+    positions = [];
+    let pos = initStartpos();
+    positions.push(clonePos(pos));
+    const realizedMoves = [];
+    for (const m of pathMoves) {
+      const res = applyMove(pos, m);
+      if (!res.ok) break;
+      pos = res.next;
+      realizedMoves.push(m);
+      positions.push(clonePos(pos));
+      if (res.terminal) break;
+    }
+    pathMoves = realizedMoves;
+    elSlider.max = String(Math.max(0, positions.length-1));
+    renderMovelist();
+    renderBookmarkList();
+    setPly(Math.min(curPly, positions.length-1));
+  }
+
+  function moveLabelAtPly(ply) {
+    if (ply <= 0) return "初期局面";
+    const m = pathMoves[ply-1];
+    if (!m) return `${ply}.`;
+    return `${ply}. ${m.mvStr}${m.from ? ` (${m.from})` : ""}`;
+  }
+
+  function moveBodyAtPly(ply) {
+    if (ply <= 0) return "初期局面";
+    const m = pathMoves[ply-1];
+    if (!m) return "";
+    return `${m.mvStr}${m.from ? ` (${m.from})` : ""}`;
+  }
+
+  function getDefaultMoveComment(ply) {
+    if (ply <= 0) return "";
+    const m = pathMoves[ply-1];
+    return m?.comment || "";
+  }
+
+  function getNoteForPly(ply) {
+    if (Object.prototype.hasOwnProperty.call(noteMap, ply)) return noteMap[ply];
+    return getDefaultMoveComment(ply);
+  }
+
+  function hasNoteAtPly(ply) {
+    const note = getNoteForPly(ply);
+    return !!String(note || "").trim();
+  }
+
+  function renderMovelist() {
+    elMoves.innerHTML = "";
+    pathMoves.forEach((m, idx) => {
+      const li = document.createElement("li");
+      const ply = idx + 1;
+      const title = document.createElement("span");
+      title.textContent = moveBodyAtPly(ply);
+      li.appendChild(title);
+
+      if (bookmarks.has(ply)) {
+        const bm = document.createElement("span");
+        bm.className = "tagBookmark";
+        bm.textContent = "しおり";
+        li.appendChild(bm);
+      }
+      if (hasNoteAtPly(ply)) {
+        const nt = document.createElement("span");
+        nt.className = "tagNote";
+        nt.textContent = "メモ";
+        li.appendChild(nt);
+      }
+
+      // show branch badge if this ply-1 has variations
+      const varList = kif.varMap.get(ply-1);
+      if (varList && varList.length) {
+        const b = document.createElement("span");
+        b.className = "tagBranch";
+        const sel = branchChoice[ply-1] ?? 0;
+        b.textContent = sel === 0 ? `分岐(${varList.length})` : `分岐→${sel}/${varList.length}`;
+        li.appendChild(b);
+      }
+
+      li.dataset.ply = String(ply);
+      li.addEventListener("click", () => setPly(ply));
+      elMoves.appendChild(li);
+    });
+    highlightMovelist();
+  }
+
+  function renderBookmarkList() {
+    if (!elBookmarkList) return;
+    elBookmarkList.innerHTML = "";
+    const points = [...bookmarks]
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v) && v >= 0 && v <= positions.length - 1)
+      .sort((a, b) => a - b);
+
+    if (!points.length) {
+      elBookmarkList.innerHTML = `<span class="small">なし</span>`;
+      return;
+    }
+
+    for (const ply of points) {
+      const btn = document.createElement("button");
+      btn.className = "bookmarkItem";
+      btn.textContent = moveLabelAtPly(ply);
+      btn.addEventListener("click", () => setPly(ply));
+      elBookmarkList.appendChild(btn);
+    }
+  }
+
+  function collectReachableBranchPoints() {
+    const points = [];
+    let activeLine = kif.mainMoves;
+    let lineOffset = 0;
+    let ply = 0;
+
+    while (true) {
+      const idx = ply - lineOffset;
+      if (idx < 0 || idx >= activeLine.length) break;
+
+      const varList = kif.varMap.get(ply);
+      if (varList && varList.length) {
+        points.push({
+          ply,
+          mainMove: activeLine[idx],
+          variations: varList,
+          selected: Number(branchChoice[ply] ?? 0),
+        });
+        const choice = Number(branchChoice[ply] ?? 0);
+        if (choice > 0 && choice <= varList.length) {
+          activeLine = varList[choice - 1].moves;
+          lineOffset = ply;
+        }
+      }
+
+      ply += 1;
+    }
+
+    return points;
+  }
+
+  function applyBranchChoice(ply, choice) {
+    const n = Number(choice);
+    if (n > 0) branchChoice[ply] = n;
+    else delete branchChoice[ply];
+    for (const key of Object.keys(branchChoice)) {
+      if (Number(key) > ply) delete branchChoice[key];
+    }
+    buildPositions();
+    setPly(Math.min(curPly, positions.length - 1));
+  }
+
+  function renderBranchTree() {
+    if (!elBranchTree) return;
+    elBranchTree.innerHTML = "";
+
+    const points = collectReachableBranchPoints();
+    if (!points.length) {
+      elBranchTree.innerHTML = `<span class="small">このライン上に分岐はありません。</span>`;
+      return;
+    }
+
+    for (const p of points) {
+      const wrap = document.createElement("div");
+      wrap.className = "branchPoint";
+
+      const head = document.createElement("div");
+      head.className = "branchHead";
+      head.textContent = `${p.ply}手目からの分岐`;
+      wrap.appendChild(head);
+
+      const choices = document.createElement("div");
+      choices.className = "branchChoices";
+
+      const mainBtn = document.createElement("button");
+      mainBtn.textContent = `本筋: ${p.mainMove?.mvStr || "（終端）"}`;
+      if ((p.selected || 0) === 0) mainBtn.classList.add("activeChoice");
+      mainBtn.addEventListener("click", () => applyBranchChoice(p.ply, 0));
+      choices.appendChild(mainBtn);
+
+      p.variations.forEach((v, idx) => {
+        const b = document.createElement("button");
+        const first = v.moves?.[0]?.mvStr || "（終端）";
+        b.textContent = `変化${idx+1}: ${first}`;
+        if ((p.selected || 0) === idx + 1) b.classList.add("activeChoice");
+        b.addEventListener("click", () => applyBranchChoice(p.ply, idx + 1));
+        choices.appendChild(b);
+      });
+
+      wrap.appendChild(choices);
+      elBranchTree.appendChild(wrap);
+    }
+  }
+
+  function highlightMovelist() {
+    const lis = elMoves.querySelectorAll("li");
+    lis.forEach(li => li.classList.remove("active"));
+    if (curPly >= 1) {
+      const li = elMoves.querySelector(`li[data-ply="${curPly}"]`);
+      if (li) {
+        li.classList.add("active");
+        keepActiveMoveVisible(li);
+      }
+    }
+  }
+
+  function keepActiveMoveVisible(li) {
+    if (!li || !elMovePanel) return;
+    const panelRect = elMovePanel.getBoundingClientRect();
+    const itemRect = li.getBoundingClientRect();
+    const pad = 10;
+
+    if (itemRect.top < panelRect.top + pad) {
+      elMovePanel.scrollTop -= (panelRect.top + pad - itemRect.top);
+    } else if (itemRect.bottom > panelRect.bottom - pad) {
+      elMovePanel.scrollTop += (itemRect.bottom - (panelRect.bottom - pad));
+    }
+  }
+
+  function updateBookmarkButton() {
+    if (!elBtnToggleBookmark) return;
+    if (bookmarks.has(curPly)) elBtnToggleBookmark.textContent = "しおり解除";
+    else elBtnToggleBookmark.textContent = "この手をしおり";
+  }
+
+  function updateNoteEditor() {
+    if (!elNoteText) return;
+    const note = getNoteForPly(curPly);
+    elNoteText.value = note || "";
+  }
+
+  function updateBranchUI() {
+    const ply = curPly; // branch point is "current position ply"
+    const varList = kif?.varMap?.get(ply) || null;
+
+    if (!varList || varList.length === 0) {
+      elBranchHint.textContent = "分岐：なし";
+      elBranchSelect.style.display = "none";
+      return;
+    }
+
+    const rawSel = Number(branchChoice[ply] ?? 0);
+    const sel = (Number.isFinite(rawSel) && rawSel >= 0 && rawSel <= varList.length) ? rawSel : 0;
+    if (sel === 0) delete branchChoice[ply];
+    else branchChoice[ply] = sel;
+    elBranchHint.textContent = `分岐：この局面から ${varList.length} 本`;
+
+    elBranchSelect.innerHTML = "";
+    const optMain = document.createElement("option");
+    optMain.value = "0";
+    optMain.textContent = "本筋（続き）";
+    elBranchSelect.appendChild(optMain);
+
+    varList.forEach((v, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx + 1);
+      const head = v.moves[0]?.mvStr || "（空）";
+      opt.textContent = `変化${idx+1}：${head}`;
+      elBranchSelect.appendChild(opt);
+    });
+
+    elBranchSelect.value = String(sel);
+    elBranchSelect.style.display = "inline-block";
+  }
+
+  function setPly(ply) {
+    ply = Math.max(0, Math.min(ply, positions.length-1));
+    curPly = ply;
+    elSlider.value = String(ply);
+    elPlyLabel.textContent = `${ply}手目`;
+    if (elJumpPly) elJumpPly.value = String(ply);
+
+    const pos = positions[ply];
+    renderBoard(pos);
+    renderHands(pos);
+    highlightMovelist();
+
+    elMoveLabel.textContent = moveLabelAtPly(ply);
+
+    updateBranchUI();
+    renderBranchTree();
+    updateBookmarkButton();
+    updateNoteEditor();
+    renderAnalysisOverlay();
+    syncShareUrl();
+  }
+
+  function setMeta(meta) {
+    const keys = ["棋戦","戦型","開始日時","終了日時","手合割","先手","後手"];
+    let out = "";
+    for (const k of keys) if (meta[k]) out += `${k}：${meta[k]}\n`;
+    elMeta.textContent = out.trim();
+  }
+
+  function loadKifText(text) {
+    kif = parseGameText(text);
+    branchChoice = {};
+    noteMap = {};
+    bookmarks = new Set();
+    analysisCandidates = {};
+    setAnalysisStatus("stopped", "stopped");
+    renderAnalysisListNow();
+    setMeta(kif.meta);
+    curPly = 0;
+    buildPositions();
+  }
+
+  // ---- Export current line as KIF text
+  function exportCurrentLineAsKifText() {
+    const keys = ["棋戦","戦型","開始日時","終了日時","手合割","先手","後手"];
+    let out = "";
+    const meta = kif && kif.meta ? kif.meta : {};
+    for (const k of keys) if (meta[k]) out += `${k}：${meta[k]}\n`;
+    out += "手数----指手---------消費時間--\n";
+    const lm = (typeof pathMoves !== "undefined" && Array.isArray(pathMoves)) ? pathMoves : [];
+    for (let i = 0; i < lm.length; i++) {
+      const m = lm[i];
+      const no = i + 1;
+      const from = m && m.from ? `(${m.from})` : "";
+      const mvStr = m && m.mvStr ? m.mvStr : "";
+      out += `${String(no).padStart(3," ")} ${mvStr}${from}\n`;
+    }
+    try {
+      const hasVar = branchChoice && Object.values(branchChoice).some(v => Number(v) > 0);
+      if (hasVar) out += "* exported variation\n";
+    } catch (_) {}
+    return out;
+  }
+
+  function loadSinglePosition(pos, label = "SFEN") {
+    kif = { meta:{ 棋戦: label }, mainMoves:[], varMap:new Map() };
+    branchChoice = {};
+    pathMoves = [];
+    positions = [clonePos(pos)];
+    curPly = 0;
+    noteMap = {};
+    bookmarks = new Set();
+    analysisCandidates = {};
+    setAnalysisStatus("stopped", "stopped");
+    renderAnalysisListNow();
+    setMeta({ 棋戦: label });
+    elSlider.max = "0";
+    renderMovelist();
+    renderBranchTree();
+    renderBookmarkList();
+    setPly(0);
+  }
+
+  async function copyCurrentSfen() {
+    const pos = positions[curPly];
+    if (!pos) return;
+    const sfen = positionToSfen(pos, curPly + 1);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(sfen);
+        alert("局面SFENをコピーしたわ。");
+      } else {
+        if (elSfenInput) elSfenInput.value = sfen;
+        alert("クリップボード非対応なので入力欄へ出したわ。");
+      }
+    } catch (_) {
+      if (elSfenInput) elSfenInput.value = sfen;
+      alert("コピーできないから入力欄へ出したわ。");
+    }
+  }
+
+  function loadSfenFromInput() {
+    const raw = elSfenInput?.value || "";
+    if (!raw.trim()) return;
+    const pos = parseSfenPosition(raw);
+    if (!pos) {
+      alert("SFENを解釈できなかったわ。");
+      return;
+    }
+    loadedKifUrl = null;
+    loadSinglePosition(pos, "SFEN局面");
+  }
+
+  // ======================================================================
+  // 追加機能(1): URLクエリで初期状態を指定  (?kif=...&ply=10&branches=10:1,22:2 / ?sfen=...)
+  // 追加機能(2): 局面URL共有（今見てる手数・分岐をリンク化：アドレスバー自動更新）
+  // 追加機能(3): CSSだけ差し替え可能（?css=... と軽い上書き ?sq=48&fs=110）
+  // ======================================================================
+
+  let loadedKifUrl = null;
+  let lastShareUrl = "";
+
+  function parseBranchesParam(raw) {
+    const out = {};
+    if (!raw) return out;
+    for (const token of String(raw).split(",")) {
+      const [pRaw, vRaw] = token.split(":");
+      const p = Number(pRaw);
+      const v = Number(vRaw);
+      if (!Number.isFinite(p) || !Number.isFinite(v)) continue;
+      if (p < 0 || v <= 0) continue;
+      out[p] = v;
+    }
+    return out;
+  }
+
+  function encodeBranchesParam(choiceMap) {
+    const entries = Object.entries(choiceMap || {})
+      .map(([p, v]) => [Number(p), Number(v)])
+      .filter(([p, v]) => Number.isFinite(p) && Number.isFinite(v) && p >= 0 && v > 0)
+      .sort((a, b) => a[0] - b[0]);
+    if (!entries.length) return "";
+    return entries.map(([p, v]) => `${p}:${v}`).join(",");
+  }
+
+  function applyThemeFromQuery() {
+    try {
+      const usp = new URLSearchParams(location.search);
+
+      const cssUrl = usp.get("css");
+      if (cssUrl) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = cssUrl;
+        document.head.appendChild(link);
+      }
+
+      const sq = usp.get("sq");
+      if (sq) {
+        const n = Number(sq);
+        if (Number.isFinite(n) && n >= 24 && n <= 120) {
+          document.documentElement.style.setProperty("--sq", `${n}px`);
+        }
+      }
+
+      const fs = usp.get("fs");
+      if (fs) {
+        const n = Number(fs);
+        if (Number.isFinite(n) && n >= 50 && n <= 200) {
+          document.body.style.fontSize = `${n}%`;
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function initFromQueryIfAny() {
+    try {
+      const usp = new URLSearchParams(location.search);
+      const flipRaw = (usp.get("flip") || "").toLowerCase();
+      if (flipRaw) boardFlipped = !(flipRaw === "0" || flipRaw === "false" || flipRaw === "off");
+      updateFlipButton();
+      const kifParam = usp.get("kif");
+      const sfenParam = usp.get("sfen");
+      if (sfenParam) {
+        const pos = parseSfenPosition(sfenParam);
+        if (pos) {
+          loadSinglePosition(pos, "SFEN局面");
+          return;
+        }
+      }
+      if (!kifParam) return;
+
+      const ply = Number(usp.get("ply") || "0");
+      const branchesParam = usp.get("branches");
+      const bplyRaw = usp.get("bply");
+      const bply = Number((bplyRaw === null || bplyRaw === "") ? (usp.get("ply") || "0") : bplyRaw);
+      const branch = Number(usp.get("branch") || "0");
+
+      loadedKifUrl = kifParam;
+
+      const res = await fetch(kifParam, { cache: "no-store" });
+      if (!res.ok) return;
+
+      const buf = await res.arrayBuffer();
+      const text = decodeKif(buf);
+      elKifText.value = text;
+
+      loadKifText(text);
+
+      const parsedBranches = parseBranchesParam(branchesParam);
+      if (Object.keys(parsedBranches).length) {
+        branchChoice = parsedBranches;
+        buildPositions();
+      } else if (Number.isFinite(bply) && Number.isFinite(branch) && branch > 0) {
+        branchChoice[Math.max(0, bply)] = branch;
+        buildPositions();
+      }
+
+      if (Number.isFinite(ply)) {
+        setPly(Math.max(0, ply));
+      }
+    } catch (_) {}
+  }
+
+  function getCurrentShareUrl() {
+    const base = `${location.origin}${location.pathname}`;
+    const usp = new URLSearchParams();
+    const current = new URLSearchParams(location.search);
+
+    for (const [k, v] of current.entries()) {
+      if (k === "ply" || k === "bply" || k === "branch" || k === "branches" || k === "kif" || k === "sfen" || k === "flip") continue;
+      usp.append(k, v);
+    }
+
+    if (loadedKifUrl) usp.set("kif", loadedKifUrl);
+    else if (!pathMoves.length && positions[0]) usp.set("sfen", positionToSfen(positions[0], 1));
+    if (boardFlipped) usp.set("flip", "1");
+
+    usp.set("ply", String(curPly));
+
+    try {
+      const encoded = encodeBranchesParam(branchChoice);
+      if (encoded) {
+        usp.set("branches", encoded);
+        const first = encoded.split(",")[0]?.split(":");
+        if (first && first.length === 2) {
+          usp.set("bply", String(Number(first[0])));
+          usp.set("branch", String(Number(first[1])));
+        }
+      }
+    } catch (_) {}
+
+    const qs = usp.toString();
+    return qs ? `${base}?${qs}` : base;
+  }
+
+  function syncShareUrl() {
+    try {
+      const now = getCurrentShareUrl();
+      if (now !== lastShareUrl) {
+        lastShareUrl = now;
+        history.replaceState(null, "", now);
+      }
+    } catch (_) {}
+  }
+
+  async function copyCurrentUrl() {
+    const url = getCurrentShareUrl();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        alert("局面URLをコピーしたわ。");
+      } else {
+        alert(url);
+      }
+    } catch (_) {
+      alert(url);
+    }
+  }
+
+  // buttons
+  document.getElementById("btnFirst").addEventListener("click", () => setPly(0));
+  document.getElementById("btnPrev").addEventListener("click", () => setPly(curPly-1));
+  document.getElementById("btnNext").addEventListener("click", () => setPly(curPly+1));
+  document.getElementById("btnLast").addEventListener("click", () => setPly(positions.length-1));
+  document.getElementById("btnFlip").addEventListener("click", () => toggleBoardFlip());
+  elSlider.addEventListener("input", (e) => setPly(Number(e.target.value)));
+  document.getElementById("btnJump").addEventListener("click", () => {
+    const n = Number(elJumpPly?.value || "0");
+    if (!Number.isFinite(n)) return;
+    setPly(n);
+  });
+  elJumpPly?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    const n = Number(elJumpPly.value || "0");
+    if (!Number.isFinite(n)) return;
+    setPly(n);
+  });
+
+  document.getElementById("btnReset").addEventListener("click", () => {
+    if (!kif) {
+      kif = { meta:{}, mainMoves:[], varMap:new Map() };
+      positions = [initStartpos()];
+      elSlider.max = "0";
+    }
+    branchChoice = {};
+    noteMap = {};
+    bookmarks = new Set();
+    analysisCandidates = {};
+    setAnalysisStatus("stopped", "stopped");
+    renderAnalysisListNow();
+    buildPositions();
+    setPly(0);
+  });
+
+  document.getElementById("btnLoadText").addEventListener("click", () => {
+    const t = elKifText.value;
+    if (!t.trim()) return;
+    loadedKifUrl = null;
+    loadKifText(t);
+  });
+
+  elFile.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const buf = await f.arrayBuffer();
+    const text = decodeKif(buf);
+    elKifText.value = text;
+    loadedKifUrl = null;
+    loadKifText(text);
+  });
+
+  // branch select
+  elBranchSelect.addEventListener("change", () => {
+    applyBranchChoice(curPly, Number(elBranchSelect.value));
+  });
+
+  // copy current line KIF
+  document.getElementById("btnCopyLineKif").addEventListener("click", async () => {
+    const text = exportCurrentLineAsKifText();
+    const fallback = () => {
+      elKifText.value = text;
+      elKifText.focus();
+      try {
+        elKifText.select();
+        elKifText.setSelectionRange(0, elKifText.value.length);
+      } catch (_) {}
+    };
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        alert("コピーしたわ。");
+      } else {
+        fallback();
+        alert("コピーできないから、テキスト欄に出したわ。");
+      }
+    } catch (_) {
+      fallback();
+      alert("コピーできないから、テキスト欄に出したわ。");
+    }
+  });
+
+  document.getElementById("btnCopyUrl").addEventListener("click", copyCurrentUrl);
+  document.getElementById("btnCopySfen").addEventListener("click", copyCurrentSfen);
+  document.getElementById("btnLoadSfen").addEventListener("click", loadSfenFromInput);
+  elSfenInput?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    loadSfenFromInput();
+  });
+
+  elBtnToggleBookmark?.addEventListener("click", () => {
+    if (bookmarks.has(curPly)) bookmarks.delete(curPly);
+    else bookmarks.add(curPly);
+    renderBookmarkList();
+    renderMovelist();
+    updateBookmarkButton();
+  });
+
+  elBtnClearNote?.addEventListener("click", () => {
+    noteMap[curPly] = "";
+    updateNoteEditor();
+    renderMovelist();
+  });
+
+  elNoteText?.addEventListener("input", () => {
+    noteMap[curPly] = elNoteText.value;
+    renderMovelist();
+  });
+
+  elBtnAnalyze?.addEventListener("click", startAnalysis);
+  elBtnStopAnalyze?.addEventListener("click", stopAnalysis);
+  elEvalFile?.addEventListener("change", onEvalFileSelected);
+  window.addEventListener("resize", () => renderAnalysisOverlay());
+
+  if (elBoardFrame) {
+    elBoardFrame.addEventListener("click", (e) => {
+      const rect = elBoardFrame.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      if (x < rect.width / 2) setPly(curPly - 1);
+      else setPly(curPly + 1);
+    });
+  }
+
+  function isEditableTarget(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = (el.tagName || "").toUpperCase();
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (isEditableTarget(e.target)) return;
+
+    let handled = false;
+    if (e.key === "ArrowLeft" || e.key === "h") {
+      setPly(curPly - 1);
+      handled = true;
+    } else if (e.key === "ArrowRight" || e.key === "l") {
+      setPly(curPly + 1);
+      handled = true;
+    } else if (e.key === "ArrowUp") {
+      setPly(curPly - 10);
+      handled = true;
+    } else if (e.key === "ArrowDown") {
+      setPly(curPly + 10);
+      handled = true;
+    } else if (e.key === "Home") {
+      setPly(0);
+      handled = true;
+    } else if (e.key === "End") {
+      setPly(positions.length - 1);
+      handled = true;
+    } else if (e.key === " ") {
+      setPly(e.shiftKey ? curPly - 1 : curPly + 1);
+      handled = true;
+    } else if (e.key.toLowerCase() === "f") {
+      toggleBoardFlip();
+      handled = true;
+    }
+
+    if (handled) e.preventDefault();
+  });
+
+  // initial empty render
+  applyThemeFromQuery();
+  kif = { meta:{}, mainMoves:[], varMap:new Map() };
+  positions = [initStartpos()];
+  pathMoves = [];
+  renderMovelist();
+  renderBranchTree();
+  renderBookmarkList();
+  updateFlipButton();
+  analysisModeLabel = engineMode;
+  setAnalysisStatus("stopped", "stopped");
+  renderAnalysisListNow();
+  setPly(0);
+
+  // URL初期化（既存機能に干渉しない）
+  initFromQueryIfAny();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+GPL-3.0 License Text Placeholder
+
+Paste the full official GNU General Public License version 3 text here for distribution.
+
+Official source:
+https://www.gnu.org/licenses/gpl-3.0.txt
+
+Repository maintainers should replace this placeholder with the verbatim license text
+before distributing GPL-covered binaries/artifacts.

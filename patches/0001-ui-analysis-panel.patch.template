@@ -1,0 +1,9 @@
+Subject: [PATCH] Add analysis UI and worker protocol integration
+
+Placeholder patch description:
+- Adds Analyze/Stop controls, MultiPV, thinkMs, eval file input
+- Adds compact candidate list rendering
+- Adds USI line parser (multipv/score/pv-first only)
+- Adds overlay arrow for MultiPV1 first move
+
+Replace with actual `git format-patch` output when source history is available.

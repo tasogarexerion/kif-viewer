@@ -1,0 +1,8 @@
+Subject: [PATCH] Add worker backends: strict dummy and wasm adapter
+
+Placeholder patch description:
+- Adds deterministic dummy backend with strict USI info token order
+- Adds wasm adapter bridge for engine.js/engine.wasm
+- Adds eval buffer handling and status reporting
+
+Replace with actual `git format-patch` output when source history is available.
